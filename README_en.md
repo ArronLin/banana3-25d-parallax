@@ -2,6 +2,8 @@
 
 [简体中文](README.md) | **English**
 
+> 𝕏 **Follow [@maobao_ai](https://x.com/maobao_ai) on X** for more controllable AI visual skills.
+
 > **Turn ONE flat image into a 60fps 2.5D parallax reel using Nano Banana 3 native RGBA layer decomposition — real 3D depth, zero AI morphing.**
 
 > 🔥 **Part 2 Sister Skill**: Want to turn product photos or portraits into 60fps commercial 3D spatial typography motion posters with auto selling-point copy? Check out [banana3-3d-poster](https://github.com/maobao-ai/banana3-3d-poster).
