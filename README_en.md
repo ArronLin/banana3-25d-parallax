@@ -21,7 +21,7 @@
 * **ECC Sub-Pixel Alignment + Original Pixel Grafting**:
   * Generative layer splitting can introduce subtle coordinate shifts, exposure drift, or slight facial redrawing. `verify_layers.py` runs masked **ECC sub-pixel alignment** and uniform tone matching (preventing parallax background seams), then **grafts exact RGB pixels from `original_clean.png`** onto unoccluded opaque subject interiors (`L2..LN`) while preserving soft AI alpha edges and occluded inpainting (untouched raw outputs are backed up to `layers_raw/`).
 * **Quantitative Fidelity QA + Agent Visual Self-Repair Loop**: Computes overall and foreground-subject **SSIM / PSNR / MAE / P99** metrics, generates a 4× amplified `qa_diff_heatmap.png` and 1:1 `qa_detail_crops.png`, and enables the agent to visually inspect hotspots and surgically re-extract only a single faulty layer if needed.
-* **5 Cinematic Camera Presets + 6.3× Faster Multiprocess 60fps Renderer**: Built-in OpenCV 3D pinhole multi-plane perspective renderer + FFmpeg encoder featuring 5 camera presets (`figure8_loop`, `push_in`, `pull_out`, `pan_drift`, `dolly_zoom`), 3 depth tiers (`low` / `medium` / `high`), automatic border-safe zoom guard, multiprocessing, and quarter-resolution glow optimization.
+* **6 Cinematic Camera Presets + Smooth Bezier Flight + 6.3× Faster Multiprocess 60fps Renderer**: Built-in OpenCV 3D pinhole multi-plane perspective renderer + FFmpeg encoder featuring 6 camera presets (`figure8_loop`, `aerial_roll`, `push_in`, `pull_out`, `pan_drift`, `dolly_zoom`), optional per-layer C∞ Cubic Bezier flight arcs with exponential 3D perspective shrink (`motion.flight`), 3 depth tiers (`low` / `medium` / `high`), automatic border-safe zoom guard (including rotated bounds), multiprocessing, and quarter-resolution glow optimization.
 * **Automatic Prompt Archiving & Timestamped Workspaces**: Saves `prompts.md` and `prompts.json` inside isolated `YYYYMMDD_HHMMSS` workspaces so individual layers can be replaced or resumed seamlessly.
 
 ---
@@ -49,17 +49,18 @@
 
 ---
 
-## 5 Built-in Camera Presets (`camera.preset` or `--camera`)
+## 6 Built-in Camera Presets (`camera.preset` or `--camera`)
 
 | Preset | Motion Style | Ideal For |
 | :--- | :--- | :--- |
 | `figure8_loop` *(default)* | Seamless 3D figure-8 parallax sway | Ambient social loops, live wallpapers |
+| `aerial_roll` | Drone-chase banking roll keeping hero centered while depth planes tilt & swirl | Flying subjects, sky vortices, kinetic action |
 | `push_in` | Smooth Steadicam dolly push-in along Z | Deep corridors, forests, atmospheric intros |
-| `pull_out` | Cinematic reveal pulling back from hero to wide scene | Establishing reveals, closing shots |
-| `pan_drift` | Lateral camera track with subtle counter-yaw | Panoramas, cityscapes, layered side-scrolls |
-| `dolly_zoom` | True optical Hitchcock Vertigo (hero stays constant size while background looms) | Dramatic hero focus, suspense/reveal shots |
+| `pull_out` | Cinematic reveal pulling back from hero to wide scene (pairs with `motion.flight` Bezier ascent) | Establishing reveals, fly-away closing shots |
+| `pan_drift` | Wide lateral 3D camera track with counter-yaw | Panoramas, cityscapes, layered side-scrolls |
+| `dolly_zoom` | True optical Hitchcock Vertigo (hero stays constant size while background expands +45%–65%) | Dramatic hero focus, suspense/reveal shots |
 
-*(CLI override: `python scripts/render_25d_parallax.py --config scene_config.json --camera dolly_zoom`. Set `"ping_pong": true` inside `camera` to make one-way presets loop seamlessly.)*
+*(CLI override: `python scripts/render_25d_parallax.py --config scene_config.json --camera aerial_roll`. Set `"ping_pong": true` for round-trip loops, or `"dissolve_loop_frac": 0.12` for one-way flying subjects so they never rewind backwards.)*
 
 ---
 

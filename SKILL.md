@@ -10,8 +10,8 @@ description: >-
   native 4-channel RGBA PNGs, runs ECC sub-pixel alignment + Original Pixel
   Grafting + SSIM/diff-heatmap quantitative QA with visual self-repair, and
   renders a multiprocess-accelerated 60fps multi-plane perspective 2.5D MP4
-  across 5 cinematic camera presets (`figure8_loop`, `push_in`, `pull_out`,
-  `pan_drift`, `dolly_zoom`). Use whenever the user sends an image and asks to
+  across 6 cinematic camera presets (`figure8_loop`, `aerial_roll`, `push_in`,
+  `pull_out`, `pan_drift`, `dolly_zoom`) plus smooth Cubic Bezier flight arcs. Use whenever the user sends an image and asks to
   analyze how to split layers, decompose with Nano Banana 3, or turn one flat
   image into a 2.5D parallax video.
 ---
@@ -110,13 +110,14 @@ What `verify_layers.py` does automatically (non-destructively backing up raw AI 
 
 ### Step 5 — Author `scene_config.json` & Render 60fps 2.5D MP4
 Write `<task_dir>/scene_config.json` configuring:
-- **Camera Preset (`camera.preset` — 5 built-in presets, or pass `--camera <preset>`)**:
+- **Camera Preset (`camera.preset` — 6 built-in presets, or pass `--camera <preset>`)**:
   - `figure8_loop` *(default, alias `orbit`)*: seamless 3D figure-8 parallax loop
+  - `aerial_roll` *(alias `roll`)*: drone-chase banking roll keeping hero centered in frame while depth planes tilt & swirl
   - `push_in`: smooth Steadicam dolly push-in along Z
-  - `pull_out`: cinematic reveal pulling back from hero to wide frame
-  - `pan_drift`: smooth horizontal camera track with subtle counter-yaw
-  - `dolly_zoom` *(Hitchcock / Vertigo)*: optical dolly-back + zoom-in keeping hero plane `dolly_zoom_lock_z` constant size while background looms dramatically
-  - *(Set `"ping_pong": true` inside `camera` if you want `push_in`/`pull_out`/`pan_drift`/`dolly_zoom` to loop seamlessly.)*
+  - `pull_out`: cinematic reveal pulling back from hero to wide frame (pairs with per-layer `motion.flight` Bezier ascent!)
+  - `pan_drift`: wide horizontal 3D camera track with counter-yaw
+  - `dolly_zoom` *(Hitchcock / Vertigo)*: optical dolly-back + telephoto zoom-in keeping hero plane `dolly_zoom_lock_z` constant size while background looms dramatically (+45%–65%)
+  - *(Looping rule: set `"ping_pong": true` for pure camera moves, or `"dissolve_loop_frac": 0.12` for one-way flying subjects using `motion.flight` so characters never awkwardly fly backwards. See [prompting-and-depth-guide.md](./references/prompting-and-depth-guide.md) for the Cubic Bezier `motion.flight` schema.)*
 - **3D Depth Intensity Preset (`depth_intensity`: `low` / `medium` / `high` — DEFAULT: `medium`)**:
   - **`low`（低 · 克制微动）**：gentle editorial drift (`amp_x: 24`, `amp_y: 8`, `dolly_z: 36`, `yaw_deg: -0.9`, `base_zoom: 1.10`, `L1 blur_sigma: 0.6`). Best for grounded portraits with tight framing.
   - **`medium`（中 · 默认 · 平衡电影感）**：classic balanced 2.5D depth (`amp_x: 44`, `amp_y: 14`, `dolly_z: 68`, `yaw_deg: -1.55`, `base_zoom: 1.14`, `L1 blur_sigma: 1.0`). Use `medium` by default unless the user specifies `low` or `high`.

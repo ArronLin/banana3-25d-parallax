@@ -22,7 +22,7 @@
 * **ECC 亚像素自动对齐 + 原图像素无损回贴（Original Pixel Grafting）**：
   * 生成式拆层难免产生细微位移、偏色或五官轻度重绘。`verify_layers.py` 会先对每层与原图做**遮罩 ECC 亚像素配准**与全局色调锁（防止背景补全区在运镜时露缝），再把前景/主体层（`L2..LN`）的未遮挡内部区域**无损回贴为 `original_clean.png` 原图像素**，仅保留模型的软 Alpha 边缘与遮挡补全区（原始层自动备份至 `layers_raw/`）。
 * **量化质检 + Agent 视觉自愈闭环**：自动输出整体与主体区域的 **SSIM / PSNR / MAE / P99** 数值报告，以及 4 倍放大差异热力图 `qa_diff_heatmap.png` 和 1:1 局部放大对比图 `qa_detail_crops.png`，由 Agent 视觉审图定位残缺区域并仅针对单层外科手术式重拆。
-* **5 种专业运镜 + 60fps 多进程透视投影渲染**：基于 OpenCV 针孔 3D 相机多平面透视投影 + FFmpeg 编码，内置 5 种运镜预设（`figure8_loop` 循环摆动 / `push_in` 缓推 / `pull_out` 缓拉 / `pan_drift` 横摇 / `dolly_zoom` 希区柯克变焦）、`low`/`medium`/`high` 三档景深强度、自动防黑边安全缩放保护，以及多进程并行 + 1/4 分辨率辉光优化。
+* **6 种专业运镜 + 贝塞尔飞行轨迹 + 60fps 多进程透视投影渲染**：基于 OpenCV 针孔 3D 相机多平面透视投影 + FFmpeg 编码，内置 6 种运镜预设（`figure8_loop` 循环摆动 / `aerial_roll` 航拍滚转追拍 / `push_in` 缓推 / `pull_out` 缓拉 / `pan_drift` 横摇 / `dolly_zoom` 希区柯克变焦）、单曲线贝塞尔加速飞行与真实 3D 缩远（`motion.flight`）、`low`/`medium`/`high` 三档景深强度、自动防黑边安全缩放保护，以及多进程并行 + 1/4 分辨率辉光优化。
 * **强制留存提示词与独立时间戳目录**：每次任务自动按 `YYYYMMDD_HHMMSS` 建目录并生成 `prompts.md` / `prompts.json`，配额受限时可去网页端补齐单层后无缝续跑。
 
 ---
@@ -50,17 +50,18 @@
 
 ---
 
-## 5 种内置运镜预设（`camera.preset` 或 `--camera`）
+## 6 种内置运镜预设（`camera.preset` 或 `--camera`）
 
 | 预设名 | 效果说明 | 推荐场景 |
 | :--- | :--- | :--- |
 | `figure8_loop` *(默认)* | 8 字形三维无缝循环摆动 | 氛围循环短视频、动态壁纸 |
+| `aerial_roll` | 航拍滚转追拍（主体居中不离框，景深分层压弯滚转） | 飞行角色、高空云涡、动感追拍镜头 |
 | `push_in` | 沿 Z 轴平滑电影缓推（带微弧稳定器感） | 纵深街景/森林、开场入戏镜头 |
-| `pull_out` | 从主体平滑拉远揭示全景 | 宏大定场、片尾拉远收束 |
-| `pan_drift` | 水平横摇扫景 + 轻微反向偏航锁定 | 宽幅风景、建筑群、横版长图 |
-| `dolly_zoom` | 经典希区柯克变焦（主体等大、背景骤然迫近） | 强情绪主体特写、电影感视觉冲击 |
+| `pull_out` | 从主体平滑拉远揭示全景（可搭配 `motion.flight` 弧线飞向天际） | 宏大定场、角色起飞远去收束 |
+| `pan_drift` | 水平横摇扫景 + 反向偏航视差绕飞 | 宽幅风景、建筑群、横版长图 |
+| `dolly_zoom` | 经典希区柯克变焦（主体等大锁死、背景暴涨 +45%~65%） | 强情绪主体特写、电影感视觉冲击 |
 
-*(命令行可直接覆盖运镜：`python scripts/render_25d_parallax.py --config scene_config.json --camera dolly_zoom`，在 `camera` 里设 `"ping_pong": true` 可让单向运镜无缝往返循环。)*
+*(命令行可直接覆盖运镜：`python scripts/render_25d_parallax.py --config scene_config.json --camera aerial_roll`；纯运镜可设 `"ping_pong": true` 无缝往返，单向飞行镜头可设 `"dissolve_loop_frac": 0.12` 柔和溶回避免倒飞。)*
 
 ---
 

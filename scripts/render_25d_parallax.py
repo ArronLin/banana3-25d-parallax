@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Universal JSON-driven 60fps true-3D-perspective 2.5D parallax MP4 renderer (multiprocess + 5 camera presets)."""
+"""Universal JSON-driven 60fps true-3D-perspective 2.5D parallax MP4 renderer (multiprocess + 6 camera presets + Bezier flight)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
-CAMERA_PRESETS = ("figure8_loop", "push_in", "pull_out", "pan_drift", "dolly_zoom")
+CAMERA_PRESETS = ("figure8_loop", "push_in", "pull_out", "pan_drift", "dolly_zoom", "aerial_roll")
 CAMERA_ALIASES = {
     "orbit": "figure8_loop",
     "loop": "figure8_loop",
@@ -26,11 +26,16 @@ CAMERA_ALIASES = {
     "push_in": "push_in",
     "pull": "pull_out",
     "pull_out": "pull_out",
+    "fly_pull": "pull_out",
     "pan": "pan_drift",
     "pan_drift": "pan_drift",
+    "3d_pan": "pan_drift",
     "dolly_zoom": "dolly_zoom",
     "vertigo": "dolly_zoom",
     "hitchcock": "dolly_zoom",
+    "aerial_roll": "aerial_roll",
+    "roll": "aerial_roll",
+    "drone_roll": "aerial_roll",
 }
 
 # Per-worker state (initialized once per worker process so layers are never re-pickled per frame)
@@ -46,6 +51,11 @@ def normalize_camera_preset(name: str | None) -> str:
     return CAMERA_ALIASES[key]
 
 
+def ease_smoothstep(x: float) -> float:
+    x = max(0.0, min(1.0, x))
+    return x * x * (3.0 - 2.0 * x)
+
+
 def rotation_matrix_xy(yaw_rad: float, pitch_rad: float) -> np.ndarray:
     cy, sy = math.cos(yaw_rad), math.sin(yaw_rad)
     cp, sp = math.cos(pitch_rad), math.sin(pitch_rad)
@@ -58,10 +68,16 @@ def eval_camera_pose(
     t: float,
     cam_cfg: dict,
     z_lock: float,
-) -> tuple[tuple[float, float, float], float, float, float]:
+) -> tuple[tuple[float, float, float], float, float, float, float]:
     """
-    Evaluate (cam_pos, yaw_rad, pitch_rad, zoom_mul) at normalized time t in [0, 1].
-    Supports 5 cinematic presets: figure8_loop, push_in, pull_out, pan_drift, dolly_zoom.
+    Evaluate (cam_pos, yaw_rad, pitch_rad, zoom_mul, roll_deg) at normalized time t in [0, 1].
+    Supports 6 cinematic presets:
+      - figure8_loop (seamless 3D sway)
+      - push_in      (dolly push-in along Z)
+      - pull_out     (reveal pull-back along Z; pairs naturally with per-layer motion.flight)
+      - pan_drift    (wide 3D lateral sweep + counter-yaw)
+      - dolly_zoom   (Hollywood Hitchcock Vertigo: locked hero size, dramatic background expansion)
+      - aerial_roll  (drone-chase banking roll keeping hero centered in frame)
     """
     preset = cam_cfg["preset"]
     amp_x = cam_cfg["amp_x"]
@@ -69,11 +85,12 @@ def eval_camera_pose(
     dolly_z = cam_cfg["dolly_z"]
     yaw_deg = cam_cfg["yaw_deg"]
     pitch_deg = cam_cfg["pitch_deg"]
+    roll_deg_cfg = float(cam_cfg.get("roll_deg", 8.5))
     ping_pong = bool(cam_cfg.get("ping_pong", False))
 
     theta = 2.0 * math.pi * t
-    # Smooth ease-in-out progress s in [0, 1] (or 0->1->0 when ping_pong=True)
-    s = 0.5 - 0.5 * math.cos(2.0 * math.pi * t) if ping_pong else 0.5 - 0.5 * math.cos(math.pi * t)
+    s_raw = 0.5 - 0.5 * math.cos(2.0 * math.pi * t) if ping_pong else 0.5 - 0.5 * math.cos(math.pi * t)
+    s = ease_smoothstep(s_raw) if ping_pong else s_raw
 
     if preset == "figure8_loop":
         cam_x = amp_x * math.sin(theta)
@@ -81,44 +98,52 @@ def eval_camera_pose(
         cam_z = dolly_z * (1.0 - math.cos(theta))
         yaw = math.radians(yaw_deg * math.sin(theta))
         pitch = math.radians(pitch_deg * math.sin(2.0 * theta))
-        return (cam_x, cam_y, cam_z), yaw, pitch, 1.0
+        return (cam_x, cam_y, cam_z), yaw, pitch, 1.0, 0.0
+
+    if preset == "aerial_roll":
+        roll_deg = roll_deg_cfg * math.sin(theta)
+        cam_x = amp_x * 0.72 * math.sin(theta)
+        cam_y = 0.0
+        cam_z = dolly_z * 1.15 * (0.5 - 0.5 * math.cos(theta))
+        yaw = math.radians(yaw_deg * 0.65 * math.sin(theta))
+        return (cam_x, cam_y, cam_z), yaw, 0.0, 1.0, roll_deg
 
     if preset == "push_in":
-        cam_z = dolly_z * 2.2 * s
+        cam_z = dolly_z * 2.8 * s
         cam_x = amp_x * 0.25 * math.sin(math.pi * t)
-        cam_y = -amp_y * 0.45 * s
+        cam_y = -amp_y * 0.55 * s
         yaw = math.radians(yaw_deg * 0.35 * math.sin(math.pi * t))
-        pitch = math.radians(pitch_deg * 0.40 * s)
-        return (cam_x, cam_y, cam_z), yaw, pitch, 1.0
+        pitch = math.radians(pitch_deg * 0.45 * s)
+        return (cam_x, cam_y, cam_z), yaw, pitch, 1.0, 0.0
 
     if preset == "pull_out":
         inv = 1.0 - s
-        cam_z = dolly_z * 2.2 * inv
-        cam_x = -amp_x * 0.25 * math.sin(math.pi * t)
-        cam_y = amp_y * 0.40 * s
-        yaw = math.radians(-yaw_deg * 0.35 * math.sin(math.pi * t))
-        pitch = math.radians(-pitch_deg * 0.35 * s)
-        return (cam_x, cam_y, cam_z), yaw, pitch, 1.0
+        cam_z = dolly_z * 2.8 * inv
+        cam_x = amp_x * 0.28 * math.sin(math.pi * s)
+        cam_y = -amp_y * 0.80 * s
+        yaw = math.radians(-yaw_deg * 0.35 * math.sin(math.pi * s))
+        pitch = math.radians(-abs(pitch_deg) * 1.2 * s)
+        return (cam_x, cam_y, cam_z), yaw, pitch, 1.0, 0.0
 
     if preset == "pan_drift":
         u = -math.cos(2.0 * math.pi * t) if ping_pong else -math.cos(math.pi * t)
-        cam_x = amp_x * 1.15 * u
-        cam_y = amp_y * 0.30 * math.sin(math.pi * t)
+        cam_x = amp_x * 1.65 * u
+        cam_y = amp_y * 0.35 * math.sin(math.pi * t)
         cam_z = dolly_z * 0.45 * (0.5 + 0.5 * math.sin(math.pi * t))
-        yaw = math.radians(yaw_deg * 1.05 * u)
+        yaw = math.radians(yaw_deg * 1.25 * u)
         pitch = math.radians(pitch_deg * 0.30 * math.sin(math.pi * t))
-        return (cam_x, cam_y, cam_z), yaw, pitch, 1.0
+        return (cam_x, cam_y, cam_z), yaw, pitch, 1.0, 0.0
 
-    # dolly_zoom (Hitchcock / Vertigo): dolly backward while zooming in so z_lock stays constant size
-    # while background looms dramatically and foreground peels back with zero black-border risk.
-    dz_max = min(max(dolly_z * 3.6, 140.0), z_lock * 0.42)
+    # dolly_zoom (Hollywood Hitchcock Vertigo):
+    # Dolly far backward while telephoto-zooming in so z_lock stays 100% constant size
+    # while background looms dramatically (+45% to +65%!) with zero black-border risk.
+    dz_max = min(max(dolly_z * 6.5, 280.0), z_lock * 1.15)
     cam_z = -dz_max * s
     zoom_mul = (z_lock - cam_z) / max(z_lock, 10.0)
-    cam_x = amp_x * 0.18 * math.sin(math.pi * t)
-    cam_y = amp_y * 0.18 * math.sin(math.pi * t)
-    yaw = math.radians(yaw_deg * 0.22 * math.sin(math.pi * t))
-    pitch = math.radians(pitch_deg * 0.20 * s)
-    return (cam_x, cam_y, cam_z), yaw, pitch, zoom_mul
+    cam_x = amp_x * 0.10 * math.sin(math.pi * t)
+    cam_y = amp_y * 0.10 * math.sin(math.pi * t)
+    yaw = math.radians(yaw_deg * 0.12 * math.sin(math.pi * t))
+    return (cam_x, cam_y, cam_z), yaw, 0.0, zoom_mul, 0.0
 
 
 def project_plane_corners(
@@ -133,6 +158,7 @@ def project_plane_corners(
     extra_offset: tuple[float, float] = (0.0, 0.0),
     extra_rot_deg: float = 0.0,
     rot_pivot: tuple[float, float] | None = None,
+    extra_scale: float = 1.0,
 ) -> tuple[np.ndarray, np.ndarray]:
     cx, cy = w * 0.5, h * 0.5
     px, py = rot_pivot if rot_pivot is not None else (cx, cy)
@@ -145,7 +171,7 @@ def project_plane_corners(
     s = z_plane / f
     world_pts = []
     for u, v in src_pts:
-        du, dv = u - px, v - py
+        du, dv = (u - px) * extra_scale, (v - py) * extra_scale
         ru = px + (du * ca - dv * sa) + ox
         rv = py + (du * sa + dv * ca) + oy
         world_pts.append([(ru - cx) * s, (rv - cy) * s, z_plane])
@@ -174,12 +200,58 @@ def compute_plane_homography(
     extra_offset: tuple[float, float] = (0.0, 0.0),
     extra_rot_deg: float = 0.0,
     rot_pivot: tuple[float, float] | None = None,
+    extra_scale: float = 1.0,
 ) -> np.ndarray:
     src_pts, dst_pts = project_plane_corners(
         w, h, f, z_plane, cam_pos, yaw_rad, pitch_rad, eff_zoom,
-        extra_offset=extra_offset, extra_rot_deg=extra_rot_deg, rot_pivot=rot_pivot,
+        extra_offset=extra_offset, extra_rot_deg=extra_rot_deg,
+        rot_pivot=rot_pivot, extra_scale=extra_scale,
     )
     return cv2.getPerspectiveTransform(src_pts, dst_pts)
+
+
+def eval_layer_flight(
+    flight_cfg: dict,
+    t: float,
+    w: int,
+    h: int,
+    z0: float,
+) -> tuple[tuple[float, float], float, tuple[float, float], float, float]:
+    """
+    Evaluate single C-infinity smooth Cubic Bezier flight arc with gravity-escape acceleration
+    and true world-size-locked exponential 3D perspective shrink (zero piecewise kinks!).
+    Returns (extra_offset, extra_rot_deg, pivot_px, extra_scale, alpha_mul).
+    """
+    u_s = ease_smoothstep(t)
+    accel_exp = float(flight_cfg.get("accel_exp", 1.35))
+    accel = u_s ** accel_exp
+
+    start_norm = flight_cfg.get("start", [0.50, 0.50])
+    target_norm = flight_cfg.get("target", [0.46, 0.18])
+    arc_x = float(flight_cfg.get("arc_x", 0.13))  # outward banking sweep (+right / -left)
+    dip_y = float(flight_cfg.get("dip_y", 0.06))  # natural subtle anticipation dip (+down)
+
+    x0, y0 = float(start_norm[0]) * w, float(start_norm[1]) * h
+    x3, y3 = float(target_norm[0]) * w, float(target_norm[1]) * h
+    x1, y1 = x0 + arc_x * w, y0 + dip_y * h
+    x2, y2 = x0 + arc_x * 0.72 * w, y3 + (y0 - y3) * 0.20
+
+    om = 1.0 - accel
+    cur_x = (om ** 3) * x0 + 3.0 * (om ** 2) * accel * x1 + 3.0 * om * (accel ** 2) * x2 + (accel ** 3) * x3
+    cur_y = (om ** 3) * y0 + 3.0 * (om ** 2) * accel * y1 + 3.0 * om * (accel ** 2) * y2 + (accel ** 3) * y3
+
+    # True constant-world-size perspective shrink via exponential depth multiplier
+    depth_mult = max(1.0, float(flight_cfg.get("depth_mult", 3.8)))
+    z_cur = z0 * (depth_mult ** accel)
+    scale_k = z0 / max(z_cur, 10.0)
+
+    bank_deg = float(flight_cfg.get("bank_deg", 10.0))
+    bank_rot = -0.65 * bank_deg * math.sin(math.pi * accel) + bank_deg * (accel ** 1.25)
+
+    haze_fade = float(flight_cfg.get("haze_fade", 0.20))
+    alpha_mul = max(0.0, 1.0 - haze_fade * (accel ** 2))
+
+    return (cur_x - x0, cur_y - y0), bank_rot, (x0, y0), scale_k, alpha_mul
 
 
 def compute_safe_base_zoom(
@@ -194,21 +266,25 @@ def compute_safe_base_zoom(
     """Ensure L1 background plane always covers the full viewport across the entire camera trajectory."""
     needed = requested_zoom
     cx, cy = w * 0.5, h * 0.5
+    aspect_max = max(h / max(w, 1), w / max(h, 1))
     for step in range(33):
         t = step / 32.0
-        cam_pos, yaw, pitch, zoom_mul = eval_camera_pose(t, cam_cfg, z_lock)
-        _, dst = project_plane_corners(w, h, f, z_bg, cam_pos, yaw, pitch, 1.0 * zoom_mul)
-        # Check how far each edge of the projected quad reaches from viewport center
-        # Top-left (0), Top-right (1), Bottom-right (2), Bottom-left (3)
-        left_span = min(cx - float(dst[0, 0]), cx - float(dst[3, 0]))
-        right_span = min(float(dst[1, 0]) - cx, float(dst[2, 0]) - cx)
-        top_span = min(cy - float(dst[0, 1]), cy - float(dst[1, 1]))
-        bot_span = min(float(dst[2, 1]) - cy, float(dst[3, 1]) - cy)
-        req_x = cx / max(min(left_span, right_span), 1.0)
-        req_y = cy / max(min(top_span, bot_span), 1.0)
-        needed = max(needed, max(req_x, req_y) * 1.006)
+        cam_pos, yaw, pitch, zoom_mul, roll_deg = eval_camera_pose(t, cam_cfg, z_lock)
+        if abs(roll_deg) > 0.1:
+            ang = math.radians(abs(roll_deg) * 1.15)
+            req_rot = (math.cos(ang) + aspect_max * math.sin(ang)) * 1.04
+            needed = max(needed, req_rot)
+        else:
+            _, dst = project_plane_corners(w, h, f, z_bg, cam_pos, yaw, pitch, 1.0 * zoom_mul)
+            left_span = min(cx - float(dst[0, 0]), cx - float(dst[3, 0]))
+            right_span = min(float(dst[1, 0]) - cx, float(dst[2, 0]) - cx)
+            top_span = min(cy - float(dst[0, 1]), cy - float(dst[1, 1]))
+            bot_span = min(float(dst[2, 1]) - cy, float(dst[3, 1]) - cy)
+            req_x = cx / max(min(left_span, right_span), 1.0)
+            req_y = cy / max(min(top_span, bot_span), 1.0)
+            needed = max(needed, max(req_x, req_y) * 1.008)
     adjusted = needed > requested_zoom + 1e-4
-    return round(min(needed, 1.65), 4), adjusted
+    return round(min(needed, 1.75), 4), adjusted
 
 
 def alpha_blend_over_u8(dst_f32: np.ndarray, src_rgba_u8: np.ndarray, alpha_mul: float = 1.0) -> None:
@@ -352,11 +428,10 @@ def _init_worker(init_payload: dict) -> None:
     _W_STATE["vignette_arr"] = create_vignette(w, h, float(init_payload["vignette"]))
 
 
-def _render_single_frame(idx: int) -> bytes:
+def _render_at_t(t: float) -> np.ndarray:
     st = _W_STATE
     W = st["W"]
     H = st["H"]
-    N_FRAMES = st["N_FRAMES"]
     F = st["F"]
     BASE_ZOOM = st["BASE_ZOOM"]
     VIGNETTE = st["vignette_arr"]
@@ -365,12 +440,10 @@ def _render_single_frame(idx: int) -> bytes:
     fx_type = st["fx_type"]
     particles = st["particles"]
     warp_flag = st["warp_flag"]
+    n_layers = len(st["loaded_layers"])
 
-    is_loop = cam_cfg["preset"] == "figure8_loop" or bool(cam_cfg.get("ping_pong", False))
-    t = (idx / N_FRAMES) if is_loop else (idx / max(N_FRAMES - 1, 1))
     theta = 2.0 * math.pi * t
-
-    cam_pos, yaw, pitch, zoom_mul = eval_camera_pose(t, cam_cfg, z_lock)
+    cam_pos, yaw, pitch, zoom_mul, roll_deg = eval_camera_pose(t, cam_cfg, z_lock)
     eff_zoom = BASE_ZOOM * zoom_mul
     cam_x, cam_y, _ = cam_pos
 
@@ -385,10 +458,33 @@ def _render_single_frame(idx: int) -> bytes:
         pivot = (W * float(rp[0]), H * float(rp[1])) if rp else None
         a_pulse = float(m.get("alpha_pulse", 0.0))
         a_mul = (1.0 - a_pulse) + a_pulse * (0.5 + 0.5 * math.sin(float(m.get("pulse_freq", 3.0)) * theta))
+        scale_k = 1.0
+
+        # Depth-layered banking roll for aerial_roll (hero banks gently in center while bg swirls deeper)
+        if abs(roll_deg) > 1e-3:
+            if li == 0:
+                roll_mul = 1.15
+            elif li == n_layers - 2 and n_layers >= 3:
+                roll_mul = 0.65
+            else:
+                roll_mul = 1.35
+            rdeg += roll_deg * roll_mul
+            pivot = (W * 0.5, H * 0.5)
+
+        # Optional C-infinity smooth Cubic Bezier flight arc + true 3D exponential shrink
+        flight_cfg = m.get("flight")
+        if isinstance(flight_cfg, dict) and flight_cfg.get("enabled", True):
+            (fx_off, fy_off), f_rot, f_pivot, f_scale, f_alpha = eval_layer_flight(flight_cfg, t, W, H, z)
+            bx += fx_off
+            by += fy_off
+            rdeg += f_rot
+            pivot = f_pivot
+            scale_k *= f_scale
+            a_mul *= f_alpha
 
         Hmat = compute_plane_homography(
             W, H, F, z, cam_pos, yaw, pitch, eff_zoom,
-            extra_offset=(bx, by), extra_rot_deg=rdeg, rot_pivot=pivot,
+            extra_offset=(bx, by), extra_rot_deg=rdeg, rot_pivot=pivot, extra_scale=scale_k,
         )
         if li == 0:
             warped_bg = cv2.warpPerspective(
@@ -405,7 +501,30 @@ def _render_single_frame(idx: int) -> bytes:
     frame = apply_fx_fast(frame, fx_type, particles, t, theta, cam_x, cam_y)
     frame *= VIGNETTE
     np.clip(frame, 0.0, 255.0, out=frame)
-    return frame.astype(np.uint8).tobytes()
+    return frame
+
+
+def _render_single_frame(idx: int) -> bytes:
+    st = _W_STATE
+    N_FRAMES = st["N_FRAMES"]
+    cam_cfg = st["cam_cfg"]
+    preset = cam_cfg["preset"]
+    dissolve_tail = float(cam_cfg.get("dissolve_loop_frac", 0.0))
+
+    is_periodic = preset in ("figure8_loop", "aerial_roll") or bool(cam_cfg.get("ping_pong", False))
+    if dissolve_tail > 0.0 and not is_periodic:
+        t_raw = idx / N_FRAMES
+        active_end = max(0.5, 1.0 - dissolve_tail)
+        t_eff = min(1.0, t_raw / active_end)
+        frame = _render_at_t(t_eff)
+        if t_raw > active_end:
+            blend = ease_smoothstep((t_raw - active_end) / max(1.0 - active_end, 1e-4))
+            start_f = _render_at_t(0.0)
+            frame = frame * (1.0 - blend) + start_f * blend
+        return frame.astype(np.uint8).tobytes()
+
+    t = (idx / N_FRAMES) if is_periodic else (idx / max(N_FRAMES - 1, 1))
+    return _render_at_t(t).astype(np.uint8).tobytes()
 
 
 def _render_chunk(indices: list[int]) -> list[tuple[int, bytes]]:
@@ -446,12 +565,13 @@ def render_from_config(
         "dolly_z": float(cam_cfg_raw.get("dolly_z", 68.0)),
         "yaw_deg": float(cam_cfg_raw.get("yaw_deg", -1.55)),
         "pitch_deg": float(cam_cfg_raw.get("pitch_deg", 0.55)),
+        "roll_deg": float(cam_cfg_raw.get("roll_deg", 8.5)),
         "ping_pong": bool(cam_cfg_raw.get("ping_pong", False)),
+        "dissolve_loop_frac": float(cam_cfg_raw.get("dissolve_loop_frac", 0.0)),
     }
 
     layers_meta = cfg["layers"]
     z_bg = float(layers_meta[0]["z"])
-    # Pick hero focal lock Z for dolly_zoom (default: near-hero plane)
     default_lock_idx = min(len(layers_meta) - 2, max(1, len(layers_meta) - 2)) if len(layers_meta) >= 3 else min(1, len(layers_meta) - 1)
     z_lock = float(cam_cfg_raw.get("dolly_zoom_lock_z", layers_meta[default_lock_idx]["z"]))
 
@@ -496,11 +616,8 @@ def render_from_config(
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     assert proc.stdin is not None and proc.stderr is not None
 
-    is_loop = preset_name == "figure8_loop" or cam_cfg["ping_pong"]
-    if is_loop:
-        sample_fracs = [0.0, 0.25, 0.50, 0.75]
-    else:
-        sample_fracs = [0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0]
+    is_periodic = preset_name in ("figure8_loop", "aerial_roll") or cam_cfg["ping_pong"]
+    sample_fracs = [0.0, 0.25, 0.50, 0.75] if is_periodic else [0.0, 1.0 / 3.0, 2.0 / 3.0, 0.92 if cam_cfg["dissolve_loop_frac"] > 0 else 1.0]
 
     qa_indices: dict[int, str] = {}
     for frac in sample_fracs:
