@@ -37,7 +37,17 @@
 | **`pan_drift`** *(aliases `pan`, `3d_pan`)* | Wide lateral 3D camera track with counter-yaw | One-way (`ping_pong: true` to loop) | Panoramas, cityscapes, layered side-scroll scenes |
 | **`dolly_zoom`** *(aliases `vertigo`, `hitchcock`)* | True optical Hitchcock Vertigo (dollies far backward while telephoto-zooming in so hero `dolly_zoom_lock_z` stays constant size while background expands dramatically +45%–65%) | One-way (`ping_pong: true` to loop) | Dramatic hero focus, suspense/reveal shots, posters |
 
-### Cinematic Motion Rules (Avoid Robotic Motion!)
+### Vision-Directed Auto-Camera Decision Matrix & Motion Rules (Avoid Robotic Motion!)
+When the user does not specify a camera move, visually inspect `original_clean.png` and choose the best fit instead of blindly defaulting to `figure8_loop`:
+
+| Visual Scene Clue | Recommended Preset | Key Safeguard |
+| :--- | :--- | :--- |
+| Flying / airborne character, sky vortex, dynamic chase | `aerial_roll` *(or `pull_out` + `motion.flight`)* | Keep hero centered in `aerial_roll`; use `dissolve_loop_frac: 0.12` with `motion.flight` so subject never rewinds backwards |
+| Strong hero subject + grand distant sky/mountains/city | `dolly_zoom` | Set `dolly_zoom_lock_z` to hero layer's `z` |
+| Deep path, tunnel, street, forest vanishing point | `push_in` | Aim steady Z-push along natural depth |
+| Wide panorama, skyline, coastline | `pan_drift` | **Edge Guard**: if foreground buildings/foliage sit flush against left/right edges, cap `amp_x <= 36` + `base_zoom >= 1.22` (or choose `push_in`/`dolly_zoom`) |
+| Quiet portrait, grounded feet/reflection, wallpaper loop | `figure8_loop` | Keep `amp_x` modest (`20–32`) near ground reflections |
+
 1. **Never move the hero vertically out of frame** unless performing an intentional fly-away shot (`motion.flight`).
 2. **Use `dissolve_loop_frac: 0.12` instead of `ping_pong: true` for flying/moving subjects**: prevents characters on broomsticks, birds, or vehicles from awkwardly flying backwards on rewind.
 3. **True 3D Flight Arc (`motion.flight`)**: Instead of linear diagonal sliding (which feels like an elevator), use a single C∞-smooth Cubic Bezier arc with subtle outward banking (`arc_x: 0.13`, `dip_y: 0.06`), gravity-escape acceleration (`accel_exp: 1.35`), and exponential 3D depth shrinkage (`depth_mult: 3.8`, keeping physical world size constant so the subject genuinely shrinks into the distant sky/vortex):

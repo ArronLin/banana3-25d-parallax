@@ -108,16 +108,18 @@ What `verify_layers.py` does automatically (non-destructively backing up raw AI 
   - **Missing transparency or major dropped/hallucinated object** (`verdict == "FAIL"`, or a hotspot in `qa_diff_heatmap.png` shows a missing/ghosted element): identify the exact layer and normalized region (`bbox_norm`), refine ONLY that single layer's prompt, re-extract that one layer, copy it to `layers/`, and re-run `verify_layers.py` (idempotent hash tracking automatically detects the fresh layer). Stop after at most 2 targeted retries.
   - **Painter's Order vs. Cutout Notches**: if a framing element has a cutout notch carved around the hero subject, place it **behind** the hero in `scene_config.json` so camera parallax never exposes a gap.
 
-### Step 5 — Author `scene_config.json` & Render 60fps 2.5D MP4
+### Step 5 — Vision-Directed Auto-Camera Selection, `scene_config.json` & 60fps Render
 Write `<task_dir>/scene_config.json` configuring:
-- **Camera Preset (`camera.preset` — 6 built-in presets, or pass `--camera <preset>`)**:
-  - `figure8_loop` *(default, alias `orbit`)*: seamless 3D figure-8 parallax loop
-  - `aerial_roll` *(alias `roll`)*: drone-chase banking roll keeping hero centered in frame while depth planes tilt & swirl
-  - `push_in`: smooth Steadicam dolly push-in along Z
-  - `pull_out`: cinematic reveal pulling back from hero to wide frame (pairs with per-layer `motion.flight` Bezier ascent!)
-  - `pan_drift`: wide horizontal 3D camera track with counter-yaw
-  - `dolly_zoom` *(Hitchcock / Vertigo)*: optical dolly-back + telephoto zoom-in keeping hero plane `dolly_zoom_lock_z` constant size while background looms dramatically (+45%–65%)
-  - *(Looping rule: set `"ping_pong": true` for pure camera moves, or `"dissolve_loop_frac": 0.12` for one-way flying subjects using `motion.flight` so characters never awkwardly fly backwards. See [prompting-and-depth-guide.md](./references/prompting-and-depth-guide.md) for the Cubic Bezier `motion.flight` schema.)*
+- **Vision-Directed Auto-Camera Selection (`camera.preset` — 6 built-in presets, or `--camera <preset>`)**:
+  - **If the user explicitly names a camera move**, strictly follow the user's choice.
+  - **If the user does NOT specify a camera move**, DO NOT blindly default to `figure8_loop`. Visually analyze the image's composition, subject pose, and edge framing first, select the single most cinematic preset below, and briefly explain why in your delivery:
+    - **Airborne / flying subject or sky vortex** → `aerial_roll` *(drone-chase banking roll keeping hero centered)*, OR `pull_out` + per-layer `motion.flight` + `"dissolve_loop_frac": 0.12` when the subject clearly flies toward a distant sky/vortex focal point.
+    - **Centered hero subject + grand distant sky/mountains/moon/cityscape** → `dolly_zoom` *(Hitchcock Vertigo; set `dolly_zoom_lock_z` to the hero layer's `z` so hero stays constant size while background expands +45%–65%)*.
+    - **Deep corridor / forest path / street / strong vanishing-point leading lines** → `push_in` *(Steadicam dolly push along Z)*.
+    - **Wide panorama / coastline / layered cityscape** → `pan_drift` *(wide 3D lateral track with counter-yaw; **Edge Guard**: if close foreground props like a house or bushes touch the left/right frame edges, either reduce `amp_x` to `<= 36` + raise `base_zoom >= 1.22` or pick `push_in` / `dolly_zoom` instead so cutout edges never pull inside the viewport)*.
+    - **Tight close-up needing an establishing reveal** → `pull_out`.
+    - **Quiet portrait, grounded intimate scene, or explicit seamless wallpaper loop request** → `figure8_loop` *(seamless 3D sway)*.
+  - *(Looping rule: set `"ping_pong": true` for pure camera moves when looping is desired, or `"dissolve_loop_frac": 0.12` for one-way flying subjects using `motion.flight` so characters never awkwardly fly backwards. See [prompting-and-depth-guide.md](./references/prompting-and-depth-guide.md) for the Cubic Bezier `motion.flight` schema.)*
 - **3D Depth Intensity Preset (`depth_intensity`: `low` / `medium` / `high` — DEFAULT: `medium`)**:
   - **`low`（低 · 克制微动）**：gentle editorial drift (`amp_x: 24`, `amp_y: 8`, `dolly_z: 36`, `yaw_deg: -0.9`, `base_zoom: 1.10`, `L1 blur_sigma: 0.6`). Best for grounded portraits with tight framing.
   - **`medium`（中 · 默认 · 平衡电影感）**：classic balanced 2.5D depth (`amp_x: 44`, `amp_y: 14`, `dolly_z: 68`, `yaw_deg: -1.55`, `base_zoom: 1.14`, `L1 blur_sigma: 1.0`). Use `medium` by default unless the user specifies `low` or `high`.
