@@ -26,7 +26,19 @@
 | **`medium`（中 · 默认）** | `amp_x: 44`, `amp_y: 14`, `dolly_z: 68`, `yaw_deg: -1.55`, `base_zoom: 1.14` | `1.0` | Balanced cinematic 2.5D scenes (default) |
 | **`high`（高）** | `amp_x: 68`, `amp_y: 22`, `dolly_z: 105`, `yaw_deg: -2.2`, `base_zoom: 1.22` | `1.5` | Dramatic anime, fantasy, and deep landscape showcases |
 
-## 4. Standard `scene_config.json` Template (Default: `medium`)
+## 4. 5 Cinematic Camera Presets (`camera.preset` or `--camera`)
+
+| Preset | Motion Style | Loop? | Best For |
+| :--- | :--- | :---: | :--- |
+| **`figure8_loop`** *(default, alias `orbit`)* | Smooth 3D figure-8 lateral/vertical/dolly sway | Seamless loop | Ambient loops, social reels, wallpapers |
+| **`push_in`** *(alias `push`)* | Smooth Steadicam dolly push-in along Z with subtle arc | One-way (`ping_pong: true` to loop) | Corridors, forests, atmospheric openings, focal entry |
+| **`pull_out`** *(alias `pull`)* | Cinematic reveal pulling backward from hero to wide scene | One-way (`ping_pong: true` to loop) | Establishing reveals, sweeping landscapes, title endings |
+| **`pan_drift`** *(alias `pan`)* | Lateral camera track with subtle counter-yaw | One-way (`ping_pong: true` to loop) | Wide panoramas, cityscapes, layered side-scroll scenes |
+| **`dolly_zoom`** *(aliases `vertigo`, `hitchcock`)* | True optical Hitchcock Vertigo (dollies backward while zooming in to keep hero `dolly_zoom_lock_z` constant size while background looms dramatically) | One-way (`ping_pong: true` to loop) | Dramatic hero focus, suspense/reveal shots, posters |
+
+*Note:* The renderer automatically computes a safe minimum `base_zoom` across the full trajectory so no camera preset ever pulls black borders or edge-streaking into frame.
+
+## 5. Standard `scene_config.json` Template (Default: `medium`)
 
 ```json
 {
@@ -39,11 +51,13 @@
   "vignette": 0.15,
   "output_name": "parallax_25d_60fps.mp4",
   "camera": {
+    "preset": "figure8_loop",
     "amp_x": 44.0,
     "amp_y": 14.0,
     "dolly_z": 68.0,
     "yaw_deg": -1.55,
-    "pitch_deg": 0.55
+    "pitch_deg": 0.55,
+    "ping_pong": false
   },
   "fx": {
     "type": "embers",
