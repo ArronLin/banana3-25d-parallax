@@ -1,6 +1,6 @@
 # banana3-25d-parallax
 
-[简体中文](README.md) | **English**
+[简体中文](README.md) | **English** | [日本語](README_ja.md)
 
 > 𝕏 **Follow [@maobao_ai](https://x.com/maobao_ai) on X** for more controllable AI visual skills.
 
